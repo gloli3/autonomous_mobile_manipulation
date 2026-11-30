@@ -15,7 +15,7 @@ def generate_launch_description():
         DeclareLaunchArgument('params_file', default_value=default_params),
         DeclareLaunchArgument('image_topic', default_value='/follower/image_raw'),
         DeclareLaunchArgument('camera_info_topic', default_value='/follower/camera_info'),
-        DeclareLaunchArgument('target_frame', default_value='follower/base_link'),
+        # DeclareLaunchArgument('target_frame', default_value='follower/base_link'),
         DeclareLaunchArgument('block_height', default_value='0.025'),
         Node(
             package='block_perception',
@@ -27,7 +27,7 @@ def generate_launch_description():
                 {
                     'image_topic': LaunchConfiguration('image_topic'),
                     'camera_info_topic': LaunchConfiguration('camera_info_topic'),
-                    'target_frame': LaunchConfiguration('target_frame'),
+                    # 'target_frame': LaunchConfiguration('target_frame'),
                     'block_height': LaunchConfiguration('block_height'),
                 },
             ],

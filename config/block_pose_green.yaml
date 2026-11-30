@@ -3,7 +3,7 @@ block_pose_node:
     robot_name: ""
     image_topic: ""          # empty -> /<robot_name>/image_raw
     camera_info_topic: ""    # empty -> /<robot_name>/camera_info
-    target_frame: follower/base_link
+    target_frame: base_link
     block_height: 0.025      # full block height, meters
     hsv_lower: [75, 10, 0]
     hsv_upper: [95, 155, 255]
