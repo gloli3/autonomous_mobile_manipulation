@@ -16,8 +16,8 @@ The frames used are:
     optical frame - camera frame, z forward, x right, y down (what camera_info and the image header refer to)
     target_frame - where the pose is published, e.g. base_link (x forward, y left, z up, z = 0 on the floor)
 
-Run (standalone script, ROS 2 environment sourced):
-  python3 block_pose_node.py --ros-args \\
+Run (after colcon build and sourcing the workspace):
+  ros2 run block_perception block_pose_node --ros-args \\
       -p image_topic:=/arm_cam/image_raw \\
       -p camera_info_topic:=/arm_cam/camera_info \\
       -p target_frame:=base_link \\
@@ -110,8 +110,10 @@ class BlockPoseNode(Node):
         self.declare_parameter('border_margin_px', 5)
         self.declare_parameter('target_frame', 'base_link')
         self.declare_parameter('block_height', 0.025) # meters
+        
         self.declare_parameter('hsv_lower', [20, 100, 100])
         self.declare_parameter('hsv_upper', [35, 255, 255])
+
         self.declare_parameter('min_area_px', 150)
         self.declare_parameter('max_range_m', 1.5) # reject far-off hits
         self.declare_parameter('publish_debug', True)
@@ -182,12 +184,14 @@ class BlockPoseNode(Node):
         # Find the outlines of the connected white regions in the mask.
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not contours:
+            self.get_logger().warn( "detected no contours" )
             return None
         # Assume the block is the biggest yellow thing in view.
         c = max(contours, key=cv2.contourArea)
         area = cv2.contourArea(c)
         # Too small: probably noise, or the block is too far to localize well.
         if area < self.min_area:
+            self.get_logger().warn( "detected but too small" )
             return None
         if self.reject_truncated:
             # If the blob touches the image border, part of the block is cut
@@ -196,6 +200,7 @@ class BlockPoseNode(Node):
             H_img, W_img = mask.shape
             if (x < self.margin or y < self.margin or
                     x + w > W_img - self.margin or y + h > H_img - self.margin):
+                self.get_logger().warn( "rejecting due to truncation" )
                 return None  # cut off by the image edge: centroid is biased
         # Centroid from image moments: m10/m00 is the mean u, m01/m00 the mean v.
         m = cv2.moments(c)
@@ -231,11 +236,19 @@ class BlockPoseNode(Node):
         # ROS Image message -> OpenCV BGR array.
         bgr = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
         det = self.detect_block(bgr)
+
         if det is None:
             # Nothing found: still publish the raw image so the debug view
             # keeps updating, then stop.
             if self.publish_debug:
-                self.debug_pub.publish(self.bridge.cv2_to_imgmsg(bgr, 'bgr8'))
+                # self.debug_pub.publish(self.bridge.cv2_to_imgmsg(bgr, 'bgr8'))
+
+                hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+                # Binary mask: 255 where the pixel is inside [hsv_lower, hsv_upper].
+                mask = cv2.inRange(hsv, self.hsv_lower, self.hsv_upper)
+                # self.get_logger().info(f'{(hsv[int(1080/2), int(1920/2)])}')
+
+                self.debug_pub.publish(self.bridge.cv2_to_imgmsg(mask, 'mono8'))
             return
         u, v, area, contour = det
         # Camera pose in target frame at the image timestamp. The arm camera moves with the arm, so using the image stamp matters.
@@ -277,6 +290,7 @@ class BlockPoseNode(Node):
             return
     
         if np.linalg.norm(hit[:2]) > self.max_range:
+            self.get_logger().warn( "object beyond max range" )
             return
 
         # Publish the result
@@ -289,10 +303,12 @@ class BlockPoseNode(Node):
         pose.pose.orientation.w = 1.0
         self.pose_pub.publish(pose)
 
+        self.get_logger().info( f"publishing pose : {pose}")
+
         # Debug view: outline the detection, mark the centroid, print the
         # estimated (x, y) next to it. View with rviz2 or rqt_image_view.
         if self.publish_debug:
-            dbg = bgr.copy()
+            dbg = bgr.copy()    
             cv2.drawContours(dbg, [contour], -1, (0, 255, 0), 2)
             cv2.circle(dbg, (int(u), int(v)), 5, (0, 0, 255), -1)
             cv2.putText(dbg, f'({hit[0]:.2f}, {hit[1]:.2f}) m', (int(u) + 8, int(v)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
