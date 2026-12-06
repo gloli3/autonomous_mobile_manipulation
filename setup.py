@@ -24,6 +24,7 @@ setup(
     entry_points={
         'console_scripts': [
             'block_pose_node = block_perception.block_pose_node:main',
+            'yolo_world_node = block_perception.yolo_world_node:main',
         ],
     },
 )

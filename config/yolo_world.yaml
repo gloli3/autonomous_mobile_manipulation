@@ -1,0 +1,44 @@
+# Parameters for yolo_world_node (the YOLO-World version of the vision node).
+# It publishes the same TF (camera optical frame -> block) as block_pose_node,
+# so run one or the other, never both.
+yolo_world_node:
+  ros__parameters:
+    # --- same meaning as in block_pose_node ---
+    robot_name: ""
+    image_topic: ""          # empty -> /<robot_name>/image_raw
+    camera_info_topic: ""    # empty -> /<robot_name>/camera_info
+    target_frame: base_link  # floor must be z = 0 in this frame (e.g. base_footprint)
+    block_height: 0.065      # FULL height of the target in meters; the floor plane
+                             # used is at half of this. Measure the real object.
+    max_range_m: 1.5
+    reject_truncated: false  # true: skip boxes touching the image edge
+    border_margin_px: 5
+    min_area_px: 150         # smallest box (pixels^2) that counts
+    publish_debug: true
+
+    # --- YOLO-World ---
+    model_path: yolov8s-worldv2.pt
+    # The text prompt for the thing to find. Be specific: "orange plastic bowl",
+    # "pink plush toy". Try a few on saved frames before the demo.
+    target_class: stuffed animal
+    # Other things in the scene. The model gives big unrelated objects their own
+    # label instead of calling them the target. Edit this to match the lab.
+    distractor_classes: [table, chair, desk, monitor, laptop, backpack,
+                         cardboard box, trash can, cable, shoe]
+    detect_conf: 0.25        # min confidence for the target box
+    predict_conf: 0.05       # min confidence the model keeps (low on purpose)
+    imgsz: 640
+    device: ""               # "", "cpu" or "cuda:0"
+    max_rate_hz: 3.0         # model runs at most this often
+    max_area_frac: 0.25      # reject boxes bigger than this share of the image
+    max_aspect: 2.5          # reject very long / thin boxes
+    distractor_iou: 0.5      # a competing box this overlapped vetoes the target
+
+    # Optional second opinion: the box must also contain enough pixels inside the
+    # HSV range below, so a detection has to fool both YOLO-World and the color
+    # filter. Set the range for your target's color (OpenCV hue 0-179).
+    color_gate: false
+    min_color_fraction: 0.05
+    hsv_lower: [5, 100, 100]
+    hsv_upper: [20, 255, 255]
+    

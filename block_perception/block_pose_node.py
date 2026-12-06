@@ -99,8 +99,8 @@ def ray_plane_intersection(origin, direction, plane_z):
     return origin + s * direction
 
 class BlockPoseNode(Node):
-    def __init__(self):
-        super().__init__('block_pose_node')
+    def __init__(self, node_name='block_pose_node'):
+        super().__init__(node_name)
 
         # Parameters
         # robot_name:=ROBOTNAME, the topics default to /ROBOTNAME/image_raw and /ROBOTNAME/camera_info.
