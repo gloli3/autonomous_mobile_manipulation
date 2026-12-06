@@ -23,8 +23,7 @@ yolo_world_node:
     target_class: stuffed animal
     # Other things in the scene. The model gives big unrelated objects their own
     # label instead of calling them the target. Edit this to match the lab.
-    distractor_classes: [table, chair, desk, monitor, laptop, backpack,
-                         cardboard box, trash can, cable, shoe]
+    distractor_classes: [table, chair, desk, monitor, laptop, backpack, cardboard box, trash can, cable, shoe, door, traffic cone, person, whiteboard]
     detect_conf: 0.25        # min confidence for the target box
     predict_conf: 0.05       # min confidence the model keeps (low on purpose)
     imgsz: 640
