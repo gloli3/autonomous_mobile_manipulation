@@ -255,7 +255,18 @@ class BlockPoseNode(Node):
 
                 self.debug_pub.publish(self.bridge.cv2_to_imgmsg(mask, 'mono8'))
             return
+
         u, v, area, contour = det
+
+        # Debug view: outline the detection, mark the centroid, print the
+        # estimated (x, y) next to it. View with rviz2 or rqt_image_view.
+        if self.publish_debug:
+            dbg = bgr#.copy()    
+            cv2.drawContours(dbg, [contour], -1, (0, 255, 0), 2)
+            cv2.circle(dbg, (int(u), int(v)), 5, (0, 0, 255), -1)
+            # cv2.putText(dbg, f'({hit[0]:.2f}, {hit[1]:.2f}) m', (int(u) + 8, int(v)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+            self.debug_pub.publish(self.bridge.cv2_to_imgmsg(dbg, 'bgr8'))
+
         # Camera pose in target frame at the image timestamp. The arm camera moves with the arm, so using the image stamp matters.
         cam_frame = msg.header.frame_id
         try:
@@ -316,15 +327,6 @@ class BlockPoseNode(Node):
         #     f'{cam_frame} -> {self.block_frame}: '
         #     f'({p_cam[0]:.3f}, {p_cam[1]:.3f}, {p_cam[2]:.3f}) m',
         #     throttle_duration_sec=1.0)
-
-        # Debug view: outline the detection, mark the centroid, print the
-        # estimated (x, y) next to it. View with rviz2 or rqt_image_view.
-        if self.publish_debug:
-            dbg = bgr.copy()    
-            cv2.drawContours(dbg, [contour], -1, (0, 255, 0), 2)
-            cv2.circle(dbg, (int(u), int(v)), 5, (0, 0, 255), -1)
-            cv2.putText(dbg, f'({hit[0]:.2f}, {hit[1]:.2f}) m', (int(u) + 8, int(v)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
-            self.debug_pub.publish(self.bridge.cv2_to_imgmsg(dbg, 'bgr8'))
 
 def main(args=None):
     rclpy.init(args=args)
