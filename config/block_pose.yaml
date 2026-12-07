@@ -5,10 +5,13 @@ block_pose_node:
     camera_info_topic: ""    # empty -> /<robot_name>/camera_info
     target_frame: base_link
     block_height: 0.025      # full block height, meters
-    hsv_lower: [27, 44, 85]    # yellow plushie, wrist cam WB locked at 2800K (so101_gs_cam.yaml); tuned with tools/hsv_tune.py
-    hsv_upper: [36, 96, 234]
-    min_area_px: 150
-    max_range_m: 10.0
+    # Yellow plushie, wrist cam WB locked at 2800K (so101_gs_cam.yaml). It is a pale
+    # yellow: measured S ~25-60 (median ~45-54), V ~145-246 at both 1080p and 640x360.
+    # (Was [27,44,85]-[36,96,234], tuned with tools/hsv_tune.py; that only caught ~half of it.)
+    hsv_lower: [27, 30, 110]
+    hsv_upper: [37, 100, 255]
+    min_area_px: 50           # at 640x360 a 2.5 cm block is ~50 px^2 at ~1.5 m
+    max_range_m: 4.0
     reject_truncated: false
     border_margin_px: 5
     publish_debug: true
