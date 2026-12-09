@@ -13,7 +13,8 @@ yolo_world_node:
     max_range_m: 1.5
     reject_truncated: false  # true: skip boxes touching the image edge
     border_margin_px: 5
-    min_area_px: 150         # smallest box (pixels^2) that counts
+    min_area_px: 40          # smallest box (pixels^2) that counts. The 10 x 6.3 cm plush is
+                             # ~1060/d^2 px^2 at d m (fx 411): 150 cut off at ~2.7 m, 40 ~ 5 m (vision_max_range)
     publish_debug: true
 
     # --- YOLO-World ---
