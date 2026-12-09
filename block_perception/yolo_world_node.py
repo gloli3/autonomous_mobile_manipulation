@@ -36,7 +36,7 @@ Extra parameters (all have defaults):
   model_path          weights file or name               yolov8s-worldv2.pt
   target_class        text prompt for the thing to find  "stuffed animal"
   distractor_classes  other prompts, to absorb false hits
-  detect_conf         min confidence for the target      0.25
+  detect_conf         min confidence for the target      0.10
   predict_conf        min confidence the model keeps     0.05 (low, so
                       distractors that compete with the target are visible)
   imgsz, device       model input size, "cpu" / "cuda:0" ("" = ultralytics default)
@@ -77,7 +77,7 @@ class YoloWorldNode(BlockPoseNode):
         d('model_path', 'yolov8s-worldv2.pt')
         d('target_class', 'stuffed animal')
         d('distractor_classes', DEFAULT_DISTRACTORS)
-        d('detect_conf', 0.25)
+        d('detect_conf', 0.10)
         d('predict_conf', 0.05)
         d('imgsz', 640)
         d('device', '')
@@ -86,6 +86,11 @@ class YoloWorldNode(BlockPoseNode):
         d('max_aspect', 2.5)
         d('distractor_iou', 0.5)
         d('color_gate', False)
+        # Gripper jaws in the wrist image (normalized x1, y1, x2, y2 per region,
+        # flattened). A zero-size box [0, 0, 0, 0] disables masking.
+        d('ignore_regions', [0.84, 0.0, 1.0, 1.0,
+                             0.60, 0.62, 0.84, 0.73,
+                             0.70, 0.73, 0.84, 1.0])
         d('min_color_fraction', 0.05)
 
         p = self.get_parameter
@@ -104,6 +109,11 @@ class YoloWorldNode(BlockPoseNode):
         self.distractor_iou = float(p('distractor_iou').value)
         self.color_gate = bool(p('color_gate').value)
         self.min_color_fraction = float(p('min_color_fraction').value)
+        flat = [float(v) for v in p('ignore_regions').value]
+        if len(flat) % 4:
+            raise ValueError(f"ignore_regions needs 4 numbers per region, got {len(flat)}")
+        self.ignore_regions = [tuple(flat[i:i + 4]) for i in range(0, len(flat), 4)
+                               if flat[i + 2] > flat[i] and flat[i + 3] > flat[i + 1]]
 
         self._last_run = float('-inf')
         self.yolo_debug_pub = self.create_publisher(Image, '/block_detector/yolo_debug_image', 10)
@@ -111,6 +121,7 @@ class YoloWorldNode(BlockPoseNode):
         self.get_logger().info(
             f"yolo_world_node ready: target='{self.target_class}', "
             f"{len(distractors)} distractor classes, detect_conf={self.detect_conf}, "
+            f"{len(self.ignore_regions)} masked regions, "
             f"max_rate_hz={1.0 / self.min_period:.1f}")
 
     # -- model ---------------------------------------------------------------
@@ -160,7 +171,8 @@ class YoloWorldNode(BlockPoseNode):
             conf_min=self.detect_conf, min_box_px=self.min_area,
             max_area_frac=self.max_area_frac, max_aspect=self.max_aspect,
             distractor_iou=self.distractor_iou,
-            reject_truncated=self.reject_truncated, margin=self.margin)
+            reject_truncated=self.reject_truncated, margin=self.margin,
+            ignore_regions=self.ignore_regions)
 
         if best is not None and self.color_gate and not self._color_ok(bgr, best):
             rejected.append(((*best, self.classes.index(self.target_class)), 'color'))
@@ -192,6 +204,10 @@ class YoloWorldNode(BlockPoseNode):
     def _publish_debug(self, bgr, dets, best, rejected):
         """Draw every box with its label and confidence on /block_detector/yolo_debug_image."""
         dbg = bgr.copy()
+        h, w = dbg.shape[:2]
+        for rx1, ry1, rx2, ry2 in self.ignore_regions:  # masked regions: dark outline
+            cv2.rectangle(dbg, (int(rx1 * w), int(ry1 * h)), (int(rx2 * w) - 1, int(ry2 * h) - 1),
+                          (60, 60, 60), 1)
         rejected_boxes = {tuple(d[:4]) for d, _ in rejected}
         for d in dets:
             x1, y1, x2, y2, conf, k = d

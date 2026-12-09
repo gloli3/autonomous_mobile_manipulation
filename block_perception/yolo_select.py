@@ -26,7 +26,8 @@ def iou(a, b):
 
 def select_detection(dets, classes, target, img_w, img_h, conf_min=0.25,
                      min_box_px=150, max_area_frac=0.25, max_aspect=2.5,
-                     distractor_iou=0.5, reject_truncated=False, margin=5):
+                     distractor_iou=0.5, reject_truncated=False, margin=5,
+                     ignore_regions=()):
     """Return (best, rejected).
 
     best      -- (x1, y1, x2, y2, conf) of the chosen target box, or None.
@@ -35,6 +36,9 @@ def select_detection(dets, classes, target, img_w, img_h, conf_min=0.25,
     Target-class boxes are tried from most to least confident; the first one that
     passes every check wins. Checks:
       conf        confidence below conf_min
+      masked      box center inside one of ignore_regions: (x1, y1, x2, y2) in
+                  normalized image coordinates (0..1), e.g. the gripper jaws,
+                  which are fixed in the wrist camera's image
       small       box area below min_box_px (pixels)
       large       box covers more than max_area_frac of the image
       aspect      long side / short side above max_aspect
@@ -55,8 +59,12 @@ def select_detection(dets, classes, target, img_w, img_h, conf_min=0.25,
         w, h = x2 - x1, y2 - y1
         area = box_area(d)
         reason = None
+        cu, cv = (x1 + x2) / 2.0 / img_w, (y1 + y2) / 2.0 / img_h
         if conf < conf_min:
             reason = "conf"
+        elif any(rx1 <= cu <= rx2 and ry1 <= cv <= ry2
+                 for rx1, ry1, rx2, ry2 in ignore_regions):
+            reason = "masked"
         elif area < min_box_px:
             reason = "small"
         elif area > max_area_frac * img_w * img_h:

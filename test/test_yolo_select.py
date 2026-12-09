@@ -93,6 +93,29 @@ def test_truncated_only_rejected_when_enabled():
     assert best is None and rejected[0][1] == 'truncated'
 
 
+JAW = [(0.84, 0.0, 1.0, 1.0)]
+
+
+def test_box_centered_in_ignore_region_is_masked():
+    # the fixed jaw (right edge) scored as a plush, more confident than the real one
+    jaw = (560, 0, 640, 130, 0.30, 0)
+    plush = (260, 190, 280, 210, 0.12, 0)
+    best, rejected = sel([jaw, plush], conf_min=0.10, min_box_px=100, ignore_regions=JAW)
+    assert best[:4] == plush[:4]
+    assert rejected == [(jaw, 'masked')]
+
+
+def test_box_only_overlapping_ignore_region_is_kept():
+    # center (520, 200) is left of the region starting at x = 0.84 * 640 = 537.6
+    best, _ = sel([(480, 160, 560, 240, 0.5, 0)], ignore_regions=JAW)
+    assert best is not None
+
+
+def test_no_ignore_regions_by_default():
+    best, _ = sel([(560, 0, 640, 130, 0.5, 0)])
+    assert best is not None
+
+
 def test_target_must_be_in_classes():
     with pytest.raises(ValueError):
         select_detection([], CLASSES, 'bowl', W, H)

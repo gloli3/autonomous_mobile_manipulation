@@ -242,7 +242,7 @@ def test_distractor_overlap_publishes_no_tf(mod):
 
 
 def test_low_confidence_publishes_no_tf(mod):
-    node = make_node(mod, [box_at(BLOCK_WORLD, conf=0.1)])
+    node = make_node(mod, [box_at(BLOCK_WORLD, conf=0.05)])
     node.image_callback(image())
     assert node.tf_broadcaster.sent == []
 

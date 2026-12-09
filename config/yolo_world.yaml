@@ -24,7 +24,14 @@ yolo_world_node:
     # Other things in the scene. The model gives big unrelated objects their own
     # label instead of calling them the target. Edit this to match the lab.
     distractor_classes: [table, chair, desk, monitor, laptop, backpack, cardboard box, trash can, cable, shoe, door, traffic cone, person, whiteboard]
-    detect_conf: 0.25        # min confidence for the target box
+    detect_conf: 0.10        # min confidence for the target box
+    # Gripper jaws in the 640x360 wrist image (gripper open, as during the search):
+    # boxes CENTERED here are rejected ("masked"). YOLO-World scores the fixed jaw
+    # (screw heads look like eyes) as a plush toy at ~0.1. Normalized x1, y1, x2, y2
+    # per region, flattened; [0.0, 0.0, 0.0, 0.0] turns masking off.
+    ignore_regions: [0.84, 0.0, 1.0, 1.0,     # fixed jaw (right edge)
+                     0.60, 0.62, 0.84, 0.73,  # moving jaw, tip
+                     0.70, 0.73, 0.84, 1.0]   # moving jaw, lower part
     predict_conf: 0.05       # min confidence the model keeps (low on purpose)
     imgsz: 640
     device: ""               # "", "cpu" or "cuda:0"
