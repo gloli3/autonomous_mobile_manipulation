@@ -36,7 +36,7 @@ yolo_world_node:
     predict_conf: 0.05       # min confidence the model keeps (low on purpose)
     imgsz: 640
     device: ""               # "", "cpu" or "cuda:0"
-    max_rate_hz: 3.0         # model runs at most this often
+    max_rate_hz: 10.0        # model runs at most this often (T1000 GPU: ~20-30 ms a frame)
     max_area_frac: 0.25      # reject boxes bigger than this share of the image
     max_aspect: 2.5          # reject very long / thin boxes
     distractor_iou: 0.5      # a competing box this overlapped vetoes the target
