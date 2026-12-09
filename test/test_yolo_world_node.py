@@ -153,7 +153,7 @@ def mod(monkeypatch):
                              rotation=NS(x=0, y=0, z=0, w=1)))),
         'cv_bridge': ns_module('cv_bridge', CvBridge=CvBridge),
         'tf2_ros': ns_module('tf2_ros', Buffer=Buffer,
-                             TransformListener=lambda b, n: None,
+                             TransformListener=lambda b, n, **kw: None,
                              TransformException=TransformException,
                              TransformBroadcaster=Broadcaster),
     }
