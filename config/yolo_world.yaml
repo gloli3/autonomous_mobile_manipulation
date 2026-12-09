@@ -24,8 +24,8 @@ yolo_world_node:
     target_class: stuffed animal
     # Other things in the scene. The model gives big unrelated objects their own
     # label instead of calling them the target. Edit this to match the lab.
-    distractor_classes: [table, chair, desk, monitor, laptop, backpack, cardboard box, trash can, cable, shoe, door, traffic cone, person, whiteboard]
-    detect_conf: 0.10        # min confidence for the target box
+    distractor_classes: [ foobar  ]
+    detect_conf: 0.15        # min confidence for the target box
     # Gripper jaws in the 640x360 wrist image (gripper open, as during the search):
     # boxes CENTERED here are rejected ("masked"). YOLO-World scores the fixed jaw
     # (screw heads look like eyes) as a plush toy at ~0.1. Normalized x1, y1, x2, y2
