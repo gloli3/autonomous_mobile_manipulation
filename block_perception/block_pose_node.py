@@ -151,7 +151,9 @@ class BlockPoseNode(Node):
         # Own thread: the image callback (YOLO inference, ~0.1-0.7 s) would otherwise
         # starve TF, so the camera pose at the image stamp wasn't there yet and the
         # latest (older) pose was used: wrong position whenever the camera moved.
-        self.tf_listener = TransformListener(self.tf_buffer, self, spin_thread=True)
+        # Its own node (None) as well: with this node, Humble's spin_thread adds the
+        # whole node to the TF thread, which then also runs inference and starves TF.
+        self.tf_listener = TransformListener(self.tf_buffer, None, spin_thread=True)
         # Publishes camera_optical_frame -> block so the detection shows up in the TF tree.
         self.tf_broadcaster = TransformBroadcaster(self)
 
@@ -283,7 +285,7 @@ class BlockPoseNode(Node):
             # No guessing with another time's pose: the camera may have moved.
             self.get_logger().warn(
                 f'No TF {self.target_frame} <- {cam_frame} at the image stamp; '
-                f'frame skipped ({str(e)[:120]})', throttle_duration_sec=1.0)
+                f'frame skipped ({e})', throttle_duration_sec=1.0)
             return
 
         t = tf.transform.translation
