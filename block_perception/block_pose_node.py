@@ -276,10 +276,17 @@ class BlockPoseNode(Node):
             tf = self.tf_buffer.lookup_transform(
                 self.target_frame, cam_frame, Time.from_msg(msg.header.stamp),
                 timeout=Duration(seconds=0.1))
-        except TransformException:
+        except TransformException as e_stamp:
             try:  # fall back to latest available transform
                 tf = self.tf_buffer.lookup_transform(
                     self.target_frame, cam_frame, Time())
+                lag = (Time.from_msg(msg.header.stamp).nanoseconds
+                       - Time.from_msg(tf.header.stamp).nanoseconds) / 1e9
+                self.get_logger().warn(
+                    f'No TF {self.target_frame} <- {cam_frame} at the image stamp '
+                    f'({str(e_stamp)[:120]}); used the latest, {lag * 1000:+.0f} ms '
+                    f'from the image (wrong if the camera moved)',
+                    throttle_duration_sec=1.0)
             except TransformException as e:
                 self.get_logger().warn(
                     f'No TF {self.target_frame} <- {cam_frame}: {e}',
