@@ -148,7 +148,10 @@ class BlockPoseNode(Node):
         # The buffer collects TF messages in the background; lookup_transform
         # queries it for "where is the camera in base_link right now?".
         self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # Own thread: the image callback (YOLO inference, ~0.1-0.7 s) would otherwise
+        # starve TF, so the camera pose at the image stamp wasn't there yet and the
+        # latest (older) pose was used: wrong position whenever the camera moved.
+        self.tf_listener = TransformListener(self.tf_buffer, self, spin_thread=True)
         # Publishes camera_optical_frame -> block so the detection shows up in the TF tree.
         self.tf_broadcaster = TransformBroadcaster(self)
 
@@ -276,22 +279,12 @@ class BlockPoseNode(Node):
             tf = self.tf_buffer.lookup_transform(
                 self.target_frame, cam_frame, Time.from_msg(msg.header.stamp),
                 timeout=Duration(seconds=0.1))
-        except TransformException as e_stamp:
-            try:  # fall back to latest available transform
-                tf = self.tf_buffer.lookup_transform(
-                    self.target_frame, cam_frame, Time())
-                lag = (Time.from_msg(msg.header.stamp).nanoseconds
-                       - Time.from_msg(tf.header.stamp).nanoseconds) / 1e9
-                self.get_logger().warn(
-                    f'No TF {self.target_frame} <- {cam_frame} at the image stamp '
-                    f'({str(e_stamp)[:120]}); used the latest, {lag * 1000:+.0f} ms '
-                    f'from the image (wrong if the camera moved)',
-                    throttle_duration_sec=1.0)
-            except TransformException as e:
-                self.get_logger().warn(
-                    f'No TF {self.target_frame} <- {cam_frame}: {e}',
-                    throttle_duration_sec=2.0)
-                return
+        except TransformException as e:
+            # No guessing with another time's pose: the camera may have moved.
+            self.get_logger().warn(
+                f'No TF {self.target_frame} <- {cam_frame} at the image stamp; '
+                f'frame skipped ({str(e)[:120]})', throttle_duration_sec=1.0)
+            return
 
         t = tf.transform.translation
         q = tf.transform.rotation
