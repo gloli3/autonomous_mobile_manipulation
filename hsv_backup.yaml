@@ -1,0 +1,25 @@
+block_pose_node:
+  ros__parameters:
+    image_topic: /follower/image_raw
+    camera_info_topic: /follower/camera_info
+    target_frame: base_footprint
+    block_frame: block
+    # Existing latest yellow-plushie thresholds, not new calibration.
+    hsv_lower: [27, 30, 110]
+    hsv_upper: [37, 100, 255]
+    block_height: 0.0762  # Yuzu Lemon listed height; measure resting height in lab
+    min_area_px: 50
+    max_range_m: 2.5
+    min_range_m: 0.0
+    reject_truncated: false
+    border_margin_px: 5
+    publish_debug: true
+    # Provisional Yuzu Lemon profile (6 W x 4 D x 3 H inches). 0 disables optional gates.
+    max_area_fraction: 0.45
+    morphology_kernel: 3
+    max_aspect: 0.0
+    min_circularity: 0.0
+    min_span_m: 0.060
+    max_span_m: 0.230
+    expected_span_m: 0.125
+    allow_latest_tf: false

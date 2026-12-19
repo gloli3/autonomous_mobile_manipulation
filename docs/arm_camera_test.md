@@ -42,10 +42,10 @@ sits slightly above the floor, so `base_footprint` may be the better `target_fra
 
 ## 4. Run the node and measure
 
-Put the arm in a fixed scan pose. Run:
+Build and source the workspace (`colcon build --packages-select block_perception`), put the arm in a fixed scan pose, then run (or use `ros2 launch block_perception block_pose.launch.py`):
 
 ```bash
-python3 src/block_perception/block_perception/block_pose_node.py --ros-args \
+ros2 run block_perception block_pose_node --ros-args \
   -p image_topic:=<image topic> -p camera_info_topic:=<camera_info topic> \
   -p target_frame:=base_link -p block_height:=<block full height in meters>
 ```

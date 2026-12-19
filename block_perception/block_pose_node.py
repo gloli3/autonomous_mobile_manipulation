@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-This node detects a yellow block in an image and publishes its 3D pose.
+This node detects a colored block in an image and publishes its 3D position as a TF.
 The target 3D point to find is the center of the block. This point is found through
 the intersection of the normalized pixel/ray coming out of the camera with the
 horizontal plane at half the block height.
@@ -10,14 +10,15 @@ The overall pipeline is:
     2. image_callback: HSV threshold -> largest blob -> centroid (u, v)
     3. pixel -> normalized ray in the camera optical frame
     4. TF: transform ray origin + direction into target_frame (e.g. base_link)
-    5. intersect ray with plane z = block_height / 2, publish final pose as a PoseStamped to /block_pose 
+    5. intersect ray with plane z = block_height / 2
+    6. express the hit in the optical frame, broadcast TF <optical frame> -> block_frame
 
 The frames used are:
-    optical frame - camera frame, z forward, x right, y down (what camera_info and the image header refer to)
-    target_frame - where the pose is published, e.g. base_link (x forward, y left, z up, z = 0 on the floor)
+    optical frame - camera frame, z forward, x right, y down (what camera_info and the image header refer to); parent of the TF
+    target_frame - frame holding the table plane, e.g. base_link (x forward, y left, z up, z = 0 on the floor)
 
-Run (standalone script, ROS 2 environment sourced):
-  python3 block_pose_node.py --ros-args \\
+Run (after colcon build and sourcing the workspace):
+  ros2 run block_perception block_pose_node --ros-args \\
       -p image_topic:=/arm_cam/image_raw \\
       -p camera_info_topic:=/arm_cam/camera_info \\
       -p target_frame:=base_link \\
@@ -25,13 +26,14 @@ Run (standalone script, ROS 2 environment sourced):
 
 Parameters (all via -p name:=value):
     image_topic, camera_info_topic - override the topics (default from robot_name)
-    target_frame - frame for the published pose (base_link)
+    target_frame - frame the table plane is defined in (base_link)
+    block_frame - child frame name of the published TF (block)
     block_height - block's height in meters
     hsv_lower/upper - color range, OpenCV HSV, e.g. "[20,100,100]" "[35,255,255]" (defaults are yellow; avoid red, its hue wraps around)
     min_area_px, max_range_m, reject_truncated, border_margin_px, publish_debug
 
 Outputs:  
-    /block_pose (PoseStamped, in target_frame)
+    TF <image frame_id> -> block_frame (e.g. wrist_camera_optical_frame -> block)
     /block_detector/debug_image (annotated image, view in rviz2/rqt)
 
 Needs: a calibrated camera_info, an image stamped with an OPTICAL frame
@@ -47,9 +49,9 @@ from rclpy.duration import Duration
 from rclpy.time import Time
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, CameraInfo
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import TransformStamped
 from cv_bridge import CvBridge
-from tf2_ros import Buffer, TransformListener, TransformException
+from tf2_ros import Buffer, TransformListener, TransformException, TransformBroadcaster
 
 def quat_to_rot(x, y, z, w):
     """
@@ -97,8 +99,8 @@ def ray_plane_intersection(origin, direction, plane_z):
     return origin + s * direction
 
 class BlockPoseNode(Node):
-    def __init__(self):
-        super().__init__('block_pose_node')
+    def __init__(self, node_name='block_pose_node'):
+        super().__init__(node_name)
 
         # Parameters
         # robot_name:=ROBOTNAME, the topics default to /ROBOTNAME/image_raw and /ROBOTNAME/camera_info.
@@ -110,8 +112,11 @@ class BlockPoseNode(Node):
         self.declare_parameter('border_margin_px', 5)
         self.declare_parameter('target_frame', 'base_link')
         self.declare_parameter('block_height', 0.025) # meters
+        
         self.declare_parameter('hsv_lower', [20, 100, 100])
         self.declare_parameter('hsv_upper', [35, 255, 255])
+
+        self.declare_parameter('block_frame', 'block')  # child frame name of the published TF
         self.declare_parameter('min_area_px', 150)
         self.declare_parameter('max_range_m', 1.5) # reject far-off hits
         self.declare_parameter('publish_debug', True)
@@ -120,6 +125,7 @@ class BlockPoseNode(Node):
         p = self.get_parameter
         self.target_frame = p('target_frame').value
         self.block_height = float(p('block_height').value)
+        self.block_frame = p('block_frame').value
         self.hsv_lower = np.array(p('hsv_lower').value, dtype=np.uint8)
         self.hsv_upper = np.array(p('hsv_upper').value, dtype=np.uint8)
         self.min_area = int(p('min_area_px').value)
@@ -142,7 +148,14 @@ class BlockPoseNode(Node):
         # The buffer collects TF messages in the background; lookup_transform
         # queries it for "where is the camera in base_link right now?".
         self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        # Own thread: the image callback (YOLO inference, ~0.1-0.7 s) would otherwise
+        # starve TF, so the camera pose at the image stamp wasn't there yet and the
+        # latest (older) pose was used: wrong position whenever the camera moved.
+        # Its own node (None) as well: with this node, Humble's spin_thread adds the
+        # whole node to the TF thread, which then also runs inference and starves TF.
+        self.tf_listener = TransformListener(self.tf_buffer, None, spin_thread=True)
+        # Publishes camera_optical_frame -> block so the detection shows up in the TF tree.
+        self.tf_broadcaster = TransformBroadcaster(self)
 
         # ROS I/O
         # Camera drivers such as usb_cam publish with best-effort QoS. A default (reliable) subscriber silently receives nothing from them, so use sensor-data QoS
@@ -151,7 +164,6 @@ class BlockPoseNode(Node):
             CameraInfo, info_topic, self.camera_info_callback, qos_profile_sensor_data)
         self.create_subscription(
             Image, image_topic, self.image_callback, qos_profile_sensor_data)
-        self.pose_pub = self.create_publisher(PoseStamped, '/block_pose', 10)
         self.debug_pub = self.create_publisher(Image, '/block_detector/debug_image', 10)
 
         self.get_logger().info(
@@ -182,12 +194,14 @@ class BlockPoseNode(Node):
         # Find the outlines of the connected white regions in the mask.
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not contours:
+            self.get_logger().warn( "detected no contours" )
             return None
         # Assume the block is the biggest yellow thing in view.
         c = max(contours, key=cv2.contourArea)
         area = cv2.contourArea(c)
         # Too small: probably noise, or the block is too far to localize well.
         if area < self.min_area:
+            self.get_logger().warn( "detected but too small" )
             return None
         if self.reject_truncated:
             # If the blob touches the image border, part of the block is cut
@@ -196,6 +210,7 @@ class BlockPoseNode(Node):
             H_img, W_img = mask.shape
             if (x < self.margin or y < self.margin or
                     x + w > W_img - self.margin or y + h > H_img - self.margin):
+                self.get_logger().warn( "rejecting due to truncation" )
                 return None  # cut off by the image edge: centroid is biased
         # Centroid from image moments: m10/m00 is the mean u, m01/m00 the mean v.
         m = cv2.moments(c)
@@ -231,13 +246,32 @@ class BlockPoseNode(Node):
         # ROS Image message -> OpenCV BGR array.
         bgr = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
         det = self.detect_block(bgr)
+
         if det is None:
             # Nothing found: still publish the raw image so the debug view
             # keeps updating, then stop.
             if self.publish_debug:
-                self.debug_pub.publish(self.bridge.cv2_to_imgmsg(bgr, 'bgr8'))
+                # self.debug_pub.publish(self.bridge.cv2_to_imgmsg(bgr, 'bgr8'))
+
+                hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+                # Binary mask: 255 where the pixel is inside [hsv_lower, hsv_upper].
+                mask = cv2.inRange(hsv, self.hsv_lower, self.hsv_upper)
+                # self.get_logger().info(f'{(hsv[int(1080/2), int(1920/2)])}')
+
+                self.debug_pub.publish(self.bridge.cv2_to_imgmsg(mask, 'mono8'))
             return
+
         u, v, area, contour = det
+
+        # Debug view: outline the detection, mark the centroid, print the
+        # estimated (x, y) next to it. View with rviz2 or rqt_image_view.
+        if self.publish_debug:
+            dbg = bgr#.copy()    
+            cv2.drawContours(dbg, [contour], -1, (0, 255, 0), 2)
+            cv2.circle(dbg, (int(u), int(v)), 5, (0, 0, 255), -1)
+            # cv2.putText(dbg, f'({hit[0]:.2f}, {hit[1]:.2f}) m', (int(u) + 8, int(v)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+            self.debug_pub.publish(self.bridge.cv2_to_imgmsg(dbg, 'bgr8'))
+
         # Camera pose in target frame at the image timestamp. The arm camera moves with the arm, so using the image stamp matters.
         cam_frame = msg.header.frame_id
         try:
@@ -247,15 +281,12 @@ class BlockPoseNode(Node):
             tf = self.tf_buffer.lookup_transform(
                 self.target_frame, cam_frame, Time.from_msg(msg.header.stamp),
                 timeout=Duration(seconds=0.1))
-        except TransformException:
-            try:  # fall back to latest available transform
-                tf = self.tf_buffer.lookup_transform(
-                    self.target_frame, cam_frame, Time())
-            except TransformException as e:
-                self.get_logger().warn(
-                    f'No TF {self.target_frame} <- {cam_frame}: {e}',
-                    throttle_duration_sec=2.0)
-                return
+        except TransformException as e:
+            # No guessing with another time's pose: the camera may have moved.
+            self.get_logger().warn(
+                f'No TF {self.target_frame} <- {cam_frame} at the image stamp; '
+                f'frame skipped ({e})', throttle_duration_sec=1.0)
+            return
 
         t = tf.transform.translation
         q = tf.transform.rotation
@@ -277,26 +308,27 @@ class BlockPoseNode(Node):
             return
     
         if np.linalg.norm(hit[:2]) > self.max_range:
+            self.get_logger().warn( "object beyond max range" )
             return
 
-        # Publish the result
-        pose = PoseStamped()
-        pose.header.stamp = msg.header.stamp
-        pose.header.frame_id = self.target_frame
-        pose.pose.position.x = float(hit[0])
-        pose.pose.position.y = float(hit[1])
-        pose.pose.position.z = float(hit[2])
-        pose.pose.orientation.w = 1.0
-        self.pose_pub.publish(pose)
+        # Publish the result as TF: block expressed in the camera optical frame (the image's frame_id,
+        # e.g. wrist_camera_optical_frame). The hit was found in target_frame, so
+        # invert p_target = R * p_cam + t  ->  p_cam = R^T (p_target - t).
+        p_cam = R.T @ (hit - origin)
+        tf_msg = TransformStamped()
+        tf_msg.header.stamp = msg.header.stamp
+        tf_msg.header.frame_id = cam_frame
+        tf_msg.child_frame_id = self.block_frame
+        tf_msg.transform.translation.x = float(p_cam[0])
+        tf_msg.transform.translation.y = float(p_cam[1])
+        tf_msg.transform.translation.z = float(p_cam[2])
+        tf_msg.transform.rotation.w = 1.0  # orientation not estimated
+        self.tf_broadcaster.sendTransform(tf_msg)
 
-        # Debug view: outline the detection, mark the centroid, print the
-        # estimated (x, y) next to it. View with rviz2 or rqt_image_view.
-        if self.publish_debug:
-            dbg = bgr.copy()
-            cv2.drawContours(dbg, [contour], -1, (0, 255, 0), 2)
-            cv2.circle(dbg, (int(u), int(v)), 5, (0, 0, 255), -1)
-            cv2.putText(dbg, f'({hit[0]:.2f}, {hit[1]:.2f}) m', (int(u) + 8, int(v)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
-            self.debug_pub.publish(self.bridge.cv2_to_imgmsg(dbg, 'bgr8'))
+        # self.get_logger().info(
+        #     f'{cam_frame} -> {self.block_frame}: '
+        #     f'({p_cam[0]:.3f}, {p_cam[1]:.3f}, {p_cam[2]:.3f}) m',
+        #     throttle_duration_sec=1.0)
 
 def main(args=None):
     rclpy.init(args=args)
